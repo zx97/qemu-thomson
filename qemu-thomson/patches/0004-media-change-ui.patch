@@ -1,0 +1,146 @@
+diff --git a/hmp-commands.hx b/hmp-commands.hx
+index 7ae2468..938e85e 100644
+--- a/hmp-commands.hx
++++ b/hmp-commands.hx
+@@ -266,6 +266,21 @@ SRST
+ 
+ ERST
+ 
++    {
++        .name       = "media_change",
++        .args_type  = "path:F",
++        .params     = "path",
++        .help       = "load a Thomson floppy, cassette, SD card or cartridge image",
++        .cmd        = hmp_media_change,
++    },
++
++SRST
++``media_change`` *path*
++  Change the media of the running Thomson machine.  The file extension
++  selects the format: ``.fd``/``.sap`` floppy, ``.k7``/``.wav`` cassette,
++  ``.sd`` SD card, ``.m7``/``.rom`` cartridge.
++ERST
++
+ #ifdef CONFIG_PIXMAN
+     {
+         .name       = "screendump",
+diff --git a/include/monitor/hmp.h b/include/monitor/hmp.h
+index 9258a04..4826404 100644
+--- a/include/monitor/hmp.h
++++ b/include/monitor/hmp.h
+@@ -89,6 +89,7 @@ void hmp_x_colo_lost_heartbeat(Monitor *mon, const QDict *qdict);
+ void hmp_set_password(Monitor *mon, const QDict *qdict);
+ void hmp_expire_password(Monitor *mon, const QDict *qdict);
+ void hmp_change(Monitor *mon, const QDict *qdict);
++void hmp_media_change(Monitor *mon, const QDict *qdict);
+ #ifdef CONFIG_VNC
+ void hmp_change_vnc(Monitor *mon, const char *device, const char *target,
+                     const char *arg, const char *read_only, bool force,
+diff --git a/ui/gtk.c b/ui/gtk.c
+index 7078d89..8b0df90 100644
+--- a/ui/gtk.c
++++ b/ui/gtk.c
+@@ -42,6 +42,7 @@
+ 
+ #include "ui/console.h"
+ #include "ui/gtk.h"
++#include "hw/thomson/media.h"
+ #ifdef G_OS_WIN32
+ #include <gdk/gdkwin32.h>
+ #endif
+@@ -1425,6 +1426,72 @@ static void gd_menu_powerdown(GtkMenuItem *item, void *opaque)
+     qmp_system_powerdown(NULL);
+ }
+ 
++static void gd_menu_change_media(GtkMenuItem *item, void *opaque)
++{
++    GtkDisplayState *s = opaque;
++    GtkWidget *dialog;
++    GtkFileFilter *filter;
++    char *filename;
++    char *errmsg = NULL;
++    gint response;
++
++    (void)item;
++    dialog = gtk_file_chooser_dialog_new(_("Change Media"),
++                                         GTK_WINDOW(s->window),
++                                         GTK_FILE_CHOOSER_ACTION_OPEN,
++                                         _("_Cancel"), GTK_RESPONSE_CANCEL,
++                                         _("_Open"), GTK_RESPONSE_ACCEPT,
++                                         NULL);
++    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
++    gtk_window_set_destroy_with_parent(GTK_WINDOW(dialog), TRUE);
++
++    filter = gtk_file_filter_new();
++    gtk_file_filter_set_name(filter,
++        _("Thomson media (*.fd *.sap *.k7 *.wav *.sd *.m7 *.rom)"));
++    {
++        static const char *patterns[] = {
++            "*.fd", "*.FD", "*.sap", "*.SAP",
++            "*.k7", "*.K7", "*.wav", "*.WAV",
++            "*.sd", "*.SD", "*.m7", "*.M7", "*.rom", "*.ROM",
++        };
++        size_t i;
++
++        for (i = 0; i < G_N_ELEMENTS(patterns); i++) {
++            gtk_file_filter_add_pattern(filter, patterns[i]);
++        }
++    }
++    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
++    filter = gtk_file_filter_new();
++    gtk_file_filter_set_name(filter, _("All files"));
++    gtk_file_filter_add_pattern(filter, "*");
++    gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
++
++    response = gtk_dialog_run(GTK_DIALOG(dialog));
++    if (response != GTK_RESPONSE_ACCEPT) {
++        gtk_widget_destroy(dialog);
++        return;
++    }
++    filename = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
++    gtk_widget_destroy(dialog);
++    if (filename && !thomson_media_change(filename, &errmsg)) {
++        GtkWidget *msg = gtk_message_dialog_new(GTK_WINDOW(s->window),
++                                                GTK_DIALOG_DESTROY_WITH_PARENT,
++                                                GTK_MESSAGE_ERROR,
++                                                GTK_BUTTONS_CLOSE,
++                                                "%s",
++                                                _("Cannot change media"));
++
++        gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(msg),
++                                                 "%s",
++                                                 errmsg ? errmsg :
++                                                 _("unknown error"));
++        gtk_dialog_run(GTK_DIALOG(msg));
++        gtk_widget_destroy(msg);
++    }
++    g_free(errmsg);
++    g_free(filename);
++}
++
+ static void gd_menu_quit(GtkMenuItem *item, void *opaque)
+ {
+     qmp_quit(NULL);
+@@ -2286,6 +2353,7 @@ static GtkWidget *gd_create_menu_machine(GtkDisplayState *s)
+ {
+     GtkWidget *machine_menu;
+     GtkWidget *separator;
++    GtkWidget *change_media_item;
+ 
+     machine_menu = gtk_menu_new();
+     gtk_menu_set_accel_group(GTK_MENU(machine_menu), s->accel_group);
+@@ -2305,6 +2373,14 @@ static GtkWidget *gd_create_menu_machine(GtkDisplayState *s)
+     separator = gtk_separator_menu_item_new();
+     gtk_menu_shell_append(GTK_MENU_SHELL(machine_menu), separator);
+ 
++    change_media_item = gtk_menu_item_new_with_mnemonic(_("_Change Media..."));
++    g_signal_connect(change_media_item, "activate",
++                     G_CALLBACK(gd_menu_change_media), s);
++    gtk_menu_shell_append(GTK_MENU_SHELL(machine_menu), change_media_item);
++
++    separator = gtk_separator_menu_item_new();
++    gtk_menu_shell_append(GTK_MENU_SHELL(machine_menu), separator);
++
+     s->quit_item = gtk_menu_item_new_with_mnemonic(_("_Quit"));
+     gtk_menu_item_set_accel_path(GTK_MENU_ITEM(s->quit_item),
+                                  "<QEMU>/Machine/Quit");

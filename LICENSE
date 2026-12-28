@@ -1,0 +1,17 @@
+Licences
+========
+
+- `qemu-thomson/` (overlay, patch series, scripts), root launchers
+  (`thomson`, `play-*.sh`, `launcher-common.sh`, `install.sh`, `Makefile`),
+  `tools/` and `tests/`: GNU General Public License version 2.  QEMU source
+  code is distributed under GPLv2; the full text is in the QEMU tree after
+  `scripts/fetch-qemu.sh` and at
+  <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>.
+
+- MAME-derived files in `qemu-thomson/overlay/`: BSD-3-Clause; retain the
+  `// license:BSD-3-Clause` and `// copyright-holders:` headers.  The
+  copyright notice and disclaimer are reproduced in `NOTICE`.
+
+No Thomson ROM, controller firmware, disk image, cassette image or program
+image is included in this repository.  Users supply them as described in
+`docs/roms.md`.  This project grants no right over those files.

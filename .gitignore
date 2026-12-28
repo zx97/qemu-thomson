@@ -1,0 +1,76 @@
+# QEMU checkout and builds
+/qemu-thomson/upstream/
+/qemu-thomson/lib/
+/build/
+*.o
+*.d
+
+# Session / index state
+.opencode/
+**/.opencode/
+.codegraph/
+**/.codegraph/
+/1/
+
+# External reference material: never published
+/reference/
+/testdata/
+/tools/oracle/
+/tools/sdvideo-lowres/
+/tests/oracle_coulom/
+
+# HCL demo source kept locally only, never redistributed.
+/anima3D.asm
+
+# ROMs, disk and tape images
+*.fd
+*.k7
+*.rom
+*.sd
+*.sap
+*.wav
+*.m7
+*.zip
+*.exe
+*.dll
+
+# Generated traces / captures
+/tests/golden/
+*.jsonl
+*.ppm
+
+# Logs (teo writes teo.log in the current directory)
+*.log
+
+# F12 / TO770_RENDER_DIR dumps: frame.bin, surface.ppm, grid.bin, gpal.bin,
+# linepal.bin, palette.bin, pram.bin, ram.bin, vchg.txt, page_NNNNN.bin and
+# the numbered dump_*_* sets.  These are local evidence, not sources.
+frame_*.bin
+render_*.bin
+page_*.bin
+dump_*
+grid.bin
+gpal.bin
+linepal.bin
+palette.bin
+pram.bin
+ram.bin
+vchg.txt
+
+# SDVideo low-res: player assembled by lowres_sd.py when run by hand
+/tools/sdvideo-lowres/player.bin
+
+# Python cache
+__pycache__/
+*.pyc
+
+# CodeGraph: QEMU's target/ is normally skipped as a build directory.
+!/qemu-thomson/overlay/target/
+!/qemu-thomson/overlay/target/**
+
+# generated differential cases
+/tests/generated/cases/
+/tests/generated/control/
+/tests/generated/index/
+/tests/to770/smoke.rom
+/tests/oracle_coulom/coulom_trace

@@ -1,0 +1,237 @@
+diff --git a/hmp-commands-info.hx b/hmp-commands-info.hx
+index 82134eb..e2b6b98 100644
+--- a/hmp-commands-info.hx
++++ b/hmp-commands-info.hx
+@@ -78,6 +78,19 @@ SRST
+     Show block device statistics.
+ ERST
+ 
++    {
++        .name       = "media",
++        .args_type  = "",
++        .params     = "",
++        .help       = "show floppy, SD card and cassette access counters",
++        .cmd        = hmp_info_media,
++    },
++
++SRST
++  ``info media``
++    Show floppy, SD card and cassette access counters and activity state.
++ERST
++
+     {
+         .name       = "block-jobs",
+         .args_type  = "",
+diff --git a/include/monitor/hmp.h b/include/monitor/hmp.h
+index 4826404..e8bc1c7 100644
+--- a/include/monitor/hmp.h
++++ b/include/monitor/hmp.h
+@@ -42,6 +42,7 @@ void hmp_info_version(Monitor *mon, const QDict *qdict);
+ void hmp_info_kvm(Monitor *mon, const QDict *qdict);
+ void hmp_info_accelerators(Monitor *mon, const QDict *qdict);
+ void hmp_info_status(Monitor *mon, const QDict *qdict);
++void hmp_info_media(Monitor *mon, const QDict *qdict);
+ void hmp_info_uuid(Monitor *mon, const QDict *qdict);
+ void hmp_info_chardev(Monitor *mon, const QDict *qdict);
+ void hmp_info_mice(Monitor *mon, const QDict *qdict);
+diff --git a/include/ui/gtk.h b/include/ui/gtk.h
+index 5c9c34a..fab8639 100644
+--- a/include/ui/gtk.h
++++ b/include/ui/gtk.h
+@@ -125,6 +125,11 @@ struct GtkDisplayState {
+     GtkWidget *untabify_item;
+     GtkWidget *show_menubar_item;
+ 
++    GtkWidget *media_activity_bar;
++    GtkWidget *media_activity_leds[3];
++    GtkWidget *show_media_activity_item;
++    guint media_activity_timer;
++
+     GtkWidget *vbox;
+     GtkWidget *notebook;
+     int button_mask;
+diff --git a/ui/gtk.c b/ui/gtk.c
+index 8b0df90..0ff6778 100644
+--- a/ui/gtk.c
++++ b/ui/gtk.c
+@@ -2309,6 +2309,129 @@ static void gd_connect_vc_gfx_signals(VirtualConsole *vc)
+     }
+ }
+ 
++#define GD_MEDIA_ACTIVITY_LEDS 3
++#define GD_MEDIA_ACTIVITY_INTERVAL_MS 100
++
++static const char *gd_media_activity_label(int kind)
++{
++    switch (kind) {
++    case THOMSON_MEDIA_FLOPPY:
++        return _("Floppy");
++    case THOMSON_MEDIA_SD:
++        return _("SD card");
++    default:
++        return _("Cassette");
++    }
++}
++
++static const char *gd_media_activity_tooltip(int kind)
++{
++    switch (kind) {
++    case THOMSON_MEDIA_FLOPPY:
++        return _("Floppy disk activity");
++    case THOMSON_MEDIA_SD:
++        return _("SD card activity");
++    default:
++        return _("Cassette activity");
++    }
++}
++
++static const double gd_media_activity_color[GD_MEDIA_ACTIVITY_LEDS][3] = {
++    { 0.95, 0.55, 0.10 },       /* floppy: amber */
++    { 0.25, 0.85, 0.30 },       /* SD card: green */
++    { 0.30, 0.55, 0.95 },       /* cassette: blue */
++};
++
++static gboolean gd_media_activity_draw(GtkWidget *widget, cairo_t *cr,
++                                       void *opaque)
++{
++    int kind = GPOINTER_TO_INT(opaque);
++    double intensity = thomson_media_activity_intensity(kind) / 100.0;
++    int w = gtk_widget_get_allocated_width(widget);
++    int h = gtk_widget_get_allocated_height(widget);
++    double size = w < h ? w : h;
++    double radius = size / 2.0 - 1.0;
++    double cx = w / 2.0;
++    double cy = h / 2.0;
++    double r = 0.18, g = 0.18, b = 0.18;
++
++    if (intensity > 0.0) {
++        r = 0.18 + (gd_media_activity_color[kind][0] - 0.18) * intensity;
++        g = 0.18 + (gd_media_activity_color[kind][1] - 0.18) * intensity;
++        b = 0.18 + (gd_media_activity_color[kind][2] - 0.18) * intensity;
++    }
++    cairo_arc(cr, cx, cy, radius, 0, 2 * M_PI);
++    cairo_set_source_rgb(cr, r, g, b);
++    cairo_fill_preserve(cr);
++    cairo_set_source_rgb(cr, 0.45, 0.45, 0.45);
++    cairo_set_line_width(cr, 1.0);
++    cairo_stroke(cr);
++    return TRUE;
++}
++
++static gboolean gd_media_activity_tick(void *opaque)
++{
++    GtkDisplayState *s = opaque;
++    int i;
++
++    if (!s->media_activity_bar ||
++        !gtk_widget_get_visible(s->media_activity_bar)) {
++        return G_SOURCE_CONTINUE;
++    }
++    for (i = 0; i < GD_MEDIA_ACTIVITY_LEDS; i++) {
++        if (s->media_activity_leds[i]) {
++            gtk_widget_queue_draw(s->media_activity_leds[i]);
++        }
++    }
++    return G_SOURCE_CONTINUE;
++}
++
++static void gd_create_media_activity_bar(GtkDisplayState *s)
++{
++    int i;
++
++    s->media_activity_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
++    gtk_widget_set_margin_start(s->media_activity_bar, 6);
++    gtk_widget_set_margin_end(s->media_activity_bar, 6);
++    gtk_widget_set_margin_top(s->media_activity_bar, 3);
++    gtk_widget_set_margin_bottom(s->media_activity_bar, 3);
++
++    for (i = 0; i < GD_MEDIA_ACTIVITY_LEDS; i++) {
++        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
++        GtkWidget *led = gtk_drawing_area_new();
++        GtkWidget *label = gtk_label_new(gd_media_activity_label(i));
++
++        gtk_widget_set_size_request(led, 14, 14);
++        gtk_widget_set_valign(led, GTK_ALIGN_CENTER);
++        gtk_widget_set_tooltip_text(led, gd_media_activity_tooltip(i));
++        g_signal_connect(led, "draw",
++                         G_CALLBACK(gd_media_activity_draw),
++                         GINT_TO_POINTER(i));
++        gtk_box_pack_start(GTK_BOX(box), led, FALSE, FALSE, 0);
++        gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
++        gtk_box_pack_start(GTK_BOX(s->media_activity_bar), box,
++                           FALSE, FALSE, 0);
++        s->media_activity_leds[i] = led;
++    }
++    s->media_activity_timer = g_timeout_add(GD_MEDIA_ACTIVITY_INTERVAL_MS,
++                                            gd_media_activity_tick, s);
++}
++
++static void gd_menu_show_media_activity(GtkMenuItem *item, void *opaque)
++{
++    GtkDisplayState *s = opaque;
++
++    if (!s->media_activity_bar) {
++        return;
++    }
++    if (gtk_check_menu_item_get_active(
++            GTK_CHECK_MENU_ITEM(s->show_media_activity_item))) {
++        gtk_widget_show(s->media_activity_bar);
++    } else {
++        gtk_widget_hide(s->media_activity_bar);
++    }
++}
++
+ static void gd_connect_signals(GtkDisplayState *s)
+ {
+     g_signal_connect(s->show_tabs_item, "activate",
+@@ -2317,6 +2440,8 @@ static void gd_connect_signals(GtkDisplayState *s)
+                      G_CALLBACK(gd_menu_untabify), s);
+     g_signal_connect(s->show_menubar_item, "activate",
+                      G_CALLBACK(gd_menu_show_menubar), s);
++    g_signal_connect(s->show_media_activity_item, "activate",
++                     G_CALLBACK(gd_menu_show_media_activity), s);
+ 
+     g_signal_connect(s->window, "delete-event",
+                      G_CALLBACK(gd_window_close), s);
+@@ -2689,6 +2814,13 @@ static void gd_create_menu_view(GtkDisplayState *s, DisplayOptions *opts)
+             GTK_ACCEL_LABEL(gtk_bin_get_child(GTK_BIN(s->show_menubar_item))),
+             GDK_KEY_m, HOTKEY_MODIFIERS);
+     gtk_menu_shell_append(GTK_MENU_SHELL(view_menu), s->show_menubar_item);
++
++    s->show_media_activity_item = gtk_check_menu_item_new_with_mnemonic(
++            _("Show _Media Activity"));
++    gtk_check_menu_item_set_active(
++            GTK_CHECK_MENU_ITEM(s->show_media_activity_item), TRUE);
++    gtk_menu_shell_append(GTK_MENU_SHELL(view_menu),
++                          s->show_media_activity_item);
+ }
+ 
+ static void gd_create_menus(GtkDisplayState *s, DisplayOptions *opts)
+@@ -2838,6 +2970,7 @@ static void gtk_display_init(DisplayState *ds, DisplayOptions *opts)
+     gtk_window_set_icon_name(GTK_WINDOW(s->window), "qemu");
+ 
+     gd_create_menus(s, opts);
++    gd_create_media_activity_bar(s);
+ 
+     s->console_notifier.notify = gd_console_notify;
+     qemu_console_add_notifier(&s->console_notifier);
+@@ -2851,6 +2984,8 @@ static void gtk_display_init(DisplayState *ds, DisplayOptions *opts)
+ 
+     gtk_box_pack_start(GTK_BOX(s->vbox), s->menu_bar, FALSE, TRUE, 0);
+     gtk_box_pack_start(GTK_BOX(s->vbox), s->notebook, TRUE, TRUE, 0);
++    gtk_box_pack_start(GTK_BOX(s->vbox), s->media_activity_bar,
++                       FALSE, TRUE, 0);
+ 
+     gtk_container_add(GTK_CONTAINER(s->window), s->vbox);
+ 
+@@ -2961,6 +3096,10 @@ static void gtk_display_cleanup(void)
+     if (!s) {
+         return;
+     }
++    if (s->media_activity_timer) {
++        g_source_remove(s->media_activity_timer);
++        s->media_activity_timer = 0;
++    }
+     qemu_del_vm_change_state_handler(s->vmse);
+     qemu_console_remove_notifier(&s->console_notifier);
+     qemu_remove_mouse_mode_change_notifier(&s->mouse_mode_notifier);

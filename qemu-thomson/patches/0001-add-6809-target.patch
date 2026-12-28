@@ -1,0 +1,61 @@
+diff --git a/hw/Kconfig b/hw/Kconfig
+index c92ca2b..8db6a02 100644
+--- a/hw/Kconfig
++++ b/hw/Kconfig
+@@ -53,6 +53,7 @@ source arm/Kconfig
+ source cpu/Kconfig
+ source alpha/Kconfig
+ source avr/Kconfig
++source 6809/Kconfig
+ source hexagon/Kconfig
+ source hppa/Kconfig
+ source i386/Kconfig
+diff --git a/hw/meson.build b/hw/meson.build
+index 7fa81db..da7fed0 100644
+--- a/hw/meson.build
++++ b/hw/meson.build
+@@ -2,6 +2,7 @@
+ subdir('alpha')
+ subdir('arm')
+ subdir('avr')
++subdir('6809')
+ subdir('hppa')
+ subdir('hexagon')
+ subdir('xenpv') # i386 uses it
+diff --git a/qapi/machine.json b/qapi/machine.json
+index 9b22480..734ea41 100644
+--- a/qapi/machine.json
++++ b/qapi/machine.json
+@@ -42,7 +42,7 @@
+              'mips64el', 'mipsel', 'or1k', 'ppc',
+              'ppc64', 'riscv32', 'riscv64', 'rx', 's390x', 'sh4',
+              'sh4eb', 'sparc', 'sparc64', 'tricore',
+-             'x86_64', 'xtensa', 'xtensaeb' ] }
++             'x86_64', 'xtensa', 'xtensaeb', '6809' ] }
+ 
+ ##
+ # @S390CpuState:
+diff --git a/target/Kconfig b/target/Kconfig
+index 0288a3f..a77db92 100644
+--- a/target/Kconfig
++++ b/target/Kconfig
+@@ -1,6 +1,7 @@
+ source alpha/Kconfig
+ source arm/Kconfig
+ source avr/Kconfig
++source 6809/Kconfig
+ source hppa/Kconfig
+ source i386/Kconfig
+ source loongarch/Kconfig
+diff --git a/target/meson.build b/target/meson.build
+index d891ef9..8204c63 100644
+--- a/target/meson.build
++++ b/target/meson.build
+@@ -1,6 +1,7 @@
+ subdir('alpha')
+ subdir('arm')
+ subdir('avr')
++subdir('6809')
+ subdir('hexagon')
+ subdir('hppa')
+ subdir('i386')

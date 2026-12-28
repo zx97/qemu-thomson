@@ -1,0 +1,17 @@
+diff --git a/accel/tcg/icount-common.c b/accel/tcg/icount-common.c
+index b1b6c00..88113c8 100644
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -45,8 +45,10 @@
+  * is TCG-specific, and does not need to be built for other accels.
+  */
+ static bool icount_sleep = true;
+-/* Arbitrarily pick 1MIPS as the minimum allowable speed.  */
+-#define MAX_ICOUNT_SHIFT 10
++/* The 6809 averages ~4 cycles per instruction (measured 4.06 on
++ * Pulsar II), so allow 2^15 ns per instruction to pace a 1 MHz
++ * machine at its real speed.  */
++#define MAX_ICOUNT_SHIFT 15
+ 
+ bool icount_align_option;
+ 

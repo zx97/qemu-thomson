@@ -1,0 +1,4 @@
+config THOMSON_6809_MACHINE
+    bool
+    default y
+    depends on 6809

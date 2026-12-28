@@ -1,0 +1,2 @@
+config 6809
+    bool

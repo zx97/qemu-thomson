@@ -1,0 +1,108 @@
+#!/bin/sh
+# Unified launcher for the Thomson MO/TO emulator.
+#
+#   ./thomson list                  machines and launchers
+#   ./thomson check [machine]       verify ROM CRC32 (tools/romcheck.py)
+#   ./thomson ui                    text user interface (machines, ROMs,
+#                                   config, save states)
+#   ./thomson config [args...]      show/edit config (path, show, set K V)
+#   ./thomson states                list save-state files (F11 save,
+#                                   Shift+F11 load in the emulator)
+#   ./thomson <machine> [file] [qemu args...]
+#
+# Machines: to770 to7 mo5 mo6 pro128 pc128 to8d to8 to9p to9+ sd sd-to9p
+#
+# Environment:
+#   THOMSON_CONFIG   optional shell config file (default:
+#                    ${XDG_CONFIG_HOME:-$HOME/.config}/thomson-emu.conf)
+#                    sourced before the launcher; set TO770_SPEED,
+#                    TO8D_BIOS, MO6_BASIC, ... there.
+#   QTHOMSON_QEMU    explicit path to qemu-system-6809
+#   THOMSON_DATA     data directory for ROMs and images
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+config="${THOMSON_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/thomson-emu.conf}"
+if [ -r "$config" ]; then
+    # The config only assigns environment variables (TO770_SPEED, TO8D_BIOS,
+    # ...); source it with auto-export so the child launchers inherit them.
+    set -a
+    # shellcheck disable=SC1090
+    . "$config"
+    set +a
+fi
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+find_tool() {
+    for p in "$here/$1" "$here/qemu-thomson/scripts/$1" \
+             "${THOMSON_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/thomson-emu}/$1" \
+             "$here/../share/thomson-emu/$1"; do
+        if [ -e "$p" ]; then printf '%s\n' "$p"; return 0; fi
+    done
+    return 1
+}
+
+case "${1:-}" in
+    ""|-h|--help|help) usage; exit 0 ;;
+    --version|-v)
+        . "$here/launcher-common.sh"
+        exec "$qemu" --version ;;
+    list)
+        printf '%s\n' \
+            "to770, to7     TO7/70 ($here/play-to770.sh)" \
+            "mo5            MO5 ($here/play-mo5.sh)" \
+            "mo6            MO6 ($here/play-mo6.sh)" \
+            "pro128, pc128  Olivetti Prodest PC 128 ($here/play-pro128.sh)" \
+            "to8d, to8      TO8D ($here/play-to8d.sh)" \
+            "to9p, to9+     TO9+ ($here/play-to9p.sh), SDDRIVE ($here/play-sd-to9p.sh)" \
+            "sd             SDDRIVE on TO8D ($here/play-sd.sh)"
+        exit 0 ;;
+    check)
+        shift
+        tool=$(find_tool tools/romcheck.py) || {
+            echo "thomson: tools/romcheck.py not found" >&2
+            exit 1
+        }
+        exec python3 "$tool" "$@" ;;
+    ui|tui)
+        shift
+        tool=$(find_tool tools/thomson_tui.py) || {
+            echo "thomson: tools/thomson_tui.py not found" >&2
+            exit 1
+        }
+        exec python3 "$tool" "$@" ;;
+    config)
+        shift
+        tool=$(find_tool tools/thomson_config.py) || {
+            echo "thomson: tools/thomson_config.py not found" >&2
+            exit 1
+        }
+        exec python3 "$tool" "$@" ;;
+    states)
+        sdir="${THOMSON_STATE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/thomson-emu/states}"
+        echo "save states: $sdir"
+        echo "F11 = save, Shift+F11 = load (TO770_STATE_NAME, default quick)"
+        if ls "$sdir"/*.qcow2 >/dev/null 2>&1; then
+            ls -lh "$sdir"/*.qcow2
+        else
+            echo "  (none)"
+        fi
+        exit 0 ;;
+esac
+
+machine=$1
+shift
+case "$machine" in
+    to770|to7)        exec "$here/play-to770.sh" "$@" ;;
+    mo5)              exec "$here/play-mo5.sh" "$@" ;;
+    mo6)              exec "$here/play-mo6.sh" "$@" ;;
+    pro128|pc128)     exec "$here/play-pro128.sh" "$@" ;;
+    to8d|to8)         exec "$here/play-to8d.sh" "$@" ;;
+    to9p|to9+)        exec "$here/play-to9p.sh" "$@" ;;
+    sd)               exec "$here/play-sd.sh" "$@" ;;
+    sd-to9p)          exec "$here/play-sd-to9p.sh" "$@" ;;
+    *) echo "thomson: unknown machine '$machine' (try '$0 list')" >&2; exit 2 ;;
+esac
